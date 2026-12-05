@@ -1,43 +1,52 @@
 #!/usr/bin/env python3
-"""Render the 4 December 2026 world-news image (1024x1024) for make.fun.
+"""Render the v3 front page for news-image-20261204.
 
-Early edition compiled from stories first reported late 3 Dec UTC, which is
-4 Dec in Asia-Pacific time zones; the footer says so honestly. All copy was
-verified against Reuters / BBC / AP / WMO reporting on 3 Dec 2026.
-Build-time only: requires Pillow. The entrypoint (main.py) never imports this.
+Layout (1024x1024, broadsheet front page, drawn from scratch):
+  - navy masthead with the title and the date
+  - one dominant lead story on the left, with a drawn rate-chart panel
+    on the right, so the reader sees at once what the day's big story is
+  - a horizontal strip of five smaller stories underneath, each with a
+    small drawn glyph, a country kicker, a headline and one short line
+  - a navy footer band with the first-published / checked line
+
+All copy is written here, from the verified facts, in my own words.
+Pillow is only used at build time; grading runs main.py (stdlib only).
 """
-import math
 import os
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1024, 1024
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
 
-TEAL_DARK = (11, 43, 51)      # #0B2B33 background
-TEAL_PANEL = (14, 58, 68)     # #0E3A44 panels
-TEAL_EDGE = (26, 74, 85)      # panel edge
-AMBER = (232, 163, 61)        # #E8A33D accent
-CREAM = (245, 239, 227)       # #F5EFE3 main text
-MUTED = (185, 207, 201)       # secondary text
-INK = (11, 43, 51)            # dark text on light fills
-RED = (198, 74, 52)           # damage / heat accent
-SEA = (27, 107, 122)          # ocean blue for El Nino panel
-STEEL = (122, 154, 148)       # APC / building grey-green
+PAPER = (246, 241, 231)
+NAVY = (20, 38, 63)
+NAVY_DARK = (12, 25, 44)
+INK = (30, 30, 28)
+MUTED = (96, 92, 82)
+RED = (176, 32, 22)
+GOLD = (201, 162, 39)
+LIGHT_LINE = (205, 198, 184)
+FOOTER_TEXT = (232, 230, 222)
+PANEL_TEXT = (178, 190, 205)
 
 FONT_DIR = "/usr/share/fonts/truetype/dejavu"
-BOLD = os.path.join(FONT_DIR, "DejaVuSans-Bold.ttf")
-REG = os.path.join(FONT_DIR, "DejaVuSans.ttf")
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+def font(name, size):
+    return ImageFont.truetype(os.path.join(FONT_DIR, name), size)
+
+
+SERIF_B = lambda s: font("DejaVuSerif-Bold.ttf", s)
+SERIF = lambda s: font("DejaVuSerif.ttf", s)
+SANS = lambda s: font("DejaVuSans.ttf", s)
+SANS_B = lambda s: font("DejaVuSans-Bold.ttf", s)
 
 
 def wrap(draw, text, fnt, max_w):
-    """Greedy word wrap; returns a list of lines fitting max_w."""
+    """Greedy word wrap; returns a list of lines that fit max_w."""
+    words = text.split()
     lines, cur = [], ""
-    for word in text.split(" "):
-        trial = (cur + " " + word).strip()
+    for word in words:
+        trial = word if not cur else cur + " " + word
         if draw.textlength(trial, font=fnt) <= max_w:
             cur = trial
         else:
@@ -49,242 +58,207 @@ def wrap(draw, text, fnt, max_w):
     return lines
 
 
-def chip(draw, x, y, label, size=16):
-    """Amber pill with dark bold text; returns width used."""
-    fnt = font(BOLD, size)
-    tw = draw.textlength(label, font=fnt)
-    pad_x, pad_y = 10, 5
-    w, h = int(tw) + 2 * pad_x, size + 2 * pad_y + 2
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=h // 2, fill=AMBER)
-    draw.text((x + pad_x, y + pad_y), label, font=fnt, fill=INK)
-    return w
+def text_block(draw, x, y, text, fnt, fill, max_w, leading):
+    lines = wrap(draw, text, fnt, max_w)
+    for line in lines:
+        draw.text((x, y), line, font=fnt, fill=fill)
+        y += leading
+    return y
 
 
-def chip_outline(draw, x, y, label, size=16):
-    """Amber outline pill with amber text; returns width used."""
-    fnt = font(BOLD, size)
-    tw = draw.textlength(label, font=fnt)
-    pad_x, pad_y = 10, 5
-    w, h = int(tw) + 2 * pad_x, size + 2 * pad_y + 2
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=h // 2,
-                           outline=AMBER, width=2)
-    draw.text((x + pad_x, y + pad_y), label, font=fnt, fill=AMBER)
-    return w
+def centre(draw, cx, y, text, fnt, fill):
+    w = draw.textlength(text, font=fnt)
+    draw.text((cx - w / 2, y), text, font=fnt, fill=fill)
+    return y
 
 
-def panel(draw, box, radius=10):
-    draw.rounded_rectangle(box, radius=radius, fill=TEAL_PANEL,
-                           outline=TEAL_EDGE, width=2)
+# ---------------------------------------------------------------- icons
+def glyph_papua(d, cx, cy, col):
+    # two mountain peaks and a small sun
+    d.polygon([(cx - 52, cy + 30), (cx - 12, cy - 26), (cx + 18, cy + 30)],
+              fill=col)
+    d.polygon([(cx + 2, cy + 30), (cx + 30, cy - 8), (cx + 54, cy + 30)],
+              fill=col)
+    d.ellipse([cx + 34, cy - 34, cx + 52, cy - 16], fill=RED)
 
 
-# ---------------------------------------------------------------- illustrations
-def draw_document(draw, x, y, w, h):
-    """Lead: a constitutional document with an amendment stamp."""
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=6, fill=CREAM)
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=6,
-                           outline=AMBER, width=3)
-    # heading bar + text lines
-    draw.rectangle([x + 18, y + 20, x + w - 18, y + 34], fill=TEAL_DARK)
-    ly = y + 52
-    for lw in (w - 60, w - 36, w - 52, w - 44, w - 60):
-        draw.rectangle([x + 18, ly, x + 18 + lw, ly + 7], fill=(120, 130, 125))
-        ly += 20
-    # signature line
-    draw.line([x + 18, y + h - 78, x + 110, y + h - 78], fill=INK, width=2)
-    # round amendment stamp, bottom right
-    cx, cy, r = x + w - 62, y + h - 62, 52
-    draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=RED, width=5)
-    draw.ellipse([cx - r + 9, cy - r + 9, cx + r - 9, cy + r - 9],
-                 outline=RED, width=2)
-    sf = font(BOLD, 17)
-    for i, word in enumerate(["AMENDED", "2026"]):
-        tw = draw.textlength(word, font=sf)
-        draw.text((cx - tw / 2, cy - 20 + i * 22), word, font=sf, fill=RED)
+def glyph_korea(d, cx, cy, col):
+    # a judge's gavel: tilted head with a red band, long handle, base
+    import math
+    ang = math.radians(38)
+    ca, sa = math.cos(ang), math.sin(ang)
 
+    def rot(px, py):
+        return (cx + px * ca - py * sa, cy + px * sa + py * ca)
 
-def draw_mall(draw, x, y, w, h):
-    """Kyiv: a damaged shopping centre, smoke rising, windows lit."""
-    # smoke
-    for cx, cy, r in ((x + 52, y + 26, 22), (x + 88, y + 12, 26),
-                      (x + 128, y + 28, 18)):
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(140, 155, 150))
-    # building body with jagged broken roofline
-    top = [(x + 10, y + h - 8), (x + 10, y + 78), (x + 48, y + 62),
-           (x + 78, y + 84), (x + 112, y + 58), (x + 148, y + 76),
-           (x + w - 10, y + 66), (x + w - 10, y + h - 8)]
-    draw.polygon(top, fill=(52, 84, 94))
-    draw.line(top, fill=AMBER, width=2)
-    # lit windows
-    for wx in (x + 28, x + 68, x + 108):
-        draw.rectangle([wx, y + 108, wx + 24, y + 138], fill=AMBER)
-    # crack
-    draw.line([x + 92, y + 84, x + 80, y + 130, x + 96, y + 160],
-              fill=INK, width=3)
-
-
-def draw_apc(draw, x, y, w, h):
-    """Gaza: one armoured personnel carrier, no insignia."""
-    # hull
-    draw.rounded_rectangle([x + 8, y + 62, x + w - 8, y + 118],
-                           radius=10, fill=STEEL)
-    # turret + barrel
-    draw.rounded_rectangle([x + 58, y + 34, x + 118, y + 66],
-                           radius=6, fill=(92, 122, 116))
-    draw.line([x + 118, y + 46, x + w - 2, y + 38], fill=(92, 122, 116),
-              width=7)
-    # amber stripe
-    draw.rectangle([x + 8, y + 92, x + w - 8, y + 100], fill=AMBER)
-    # wheels
-    for wx in (x + 34, x + 78, x + 122):
-        draw.ellipse([wx - 15, y + 112, wx + 15, y + 142], fill=INK)
-        draw.ellipse([wx - 6, y + 121, wx + 6, y + 133], fill=STEEL)
-
-
-def draw_bridge(draw, x, y, w, h):
-    """Nepal: Himalayan peaks and a bridge broken in the middle."""
-    # mountains
-    draw.polygon([(x, y + h), (x + 52, y + 34), (x + 104, y + h)],
-                 fill=(52, 84, 94))
-    draw.polygon([(x + 62, y + h), (x + 118, y + 14), (x + 176, y + h)],
-                 fill=(38, 66, 76))
-    # snow caps
-    draw.polygon([(x + 40, y + 52), (x + 52, y + 34), (x + 64, y + 52),
-                  (x + 58, y + 58), (x + 46, y + 58)], fill=CREAM)
-    draw.polygon([(x + 106, y + 34), (x + 118, y + 14), (x + 130, y + 34),
-                  (x + 124, y + 40), (x + 112, y + 40)], fill=CREAM)
-    # broken bridge deck: two halves with a gap
-    by = y + 118
-    draw.line([x + 6, by, x + 78, by], fill=AMBER, width=7)
-    draw.line([x + 104, by, x + w - 6, by], fill=AMBER, width=7)
-    # dangling cables
-    draw.line([x + 78, by, x + 88, by + 26], fill=AMBER, width=3)
-    draw.line([x + 104, by, x + 94, by + 26], fill=AMBER, width=3)
-    # river below
-    draw.line([x + 10, y + h - 12, x + 60, y + h - 18, x + 110, y + h - 12,
-               x + 160, y + h - 18, x + w - 10, y + h - 12],
-              fill=SEA, width=5)
-
-
-def draw_elnino(draw, x, y, w, h):
-    """Climate: ocean band with one dominant red equatorial band."""
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=8, fill=SEA)
-    # sun, small, top right
-    draw.ellipse([x + w - 44, y + 12, x + w - 14, y + 42], fill=AMBER)
-    # red equatorial band: one smooth sine wave, not a zigzag
+    head_c = (-16, -22)
+    # head: dark block 58x26 centred at head_c, tilted by ang
+    hx, hy = head_c
+    corners = [(-29, -13), (29, -13), (29, 13), (-29, 13)]
     pts = []
-    for i in range(0, w + 1, 8):
-        pts.append((x + i, y + h // 2 + int(12 * math.sin(i / 26.0))))
-    draw.line(pts, fill=RED, width=26)
-    draw.line(pts, fill=(232, 120, 80), width=10)
-    # label
-    lf = font(BOLD, 17)
-    label = "PACIFIC +3.6°C"
-    tw = draw.textlength(label, font=lf)
-    draw.text((x + (w - tw) / 2, y + h - 34), label, font=lf, fill=CREAM)
+    for px, py in corners:
+        qx = px * ca - py * sa + hx
+        qy = px * sa + py * ca + hy
+        pts.append((cx + qx, cy + qy))
+    d.polygon(pts, fill=col)
+    # red band across the middle of the head
+    band = [(-8, -13), (8, -13), (8, 13), (-8, 13)]
+    pts = []
+    for px, py in band:
+        qx = px * ca - py * sa + hx
+        qy = px * sa + py * ca + hy
+        pts.append((cx + qx, cy + qy))
+    d.polygon(pts, fill=RED)
+    # handle from the head's lower end down to the right
+    hx2, hy2 = rot(6, -12)
+    hx3, hy3 = rot(6, 58)
+    d.line([hx2, hy2, hx3, hy3], fill=col, width=9)
+    # sounding block under the handle
+    d.line([(cx - 38, cy + 46), (cx + 46, cy + 46)], fill=col, width=6)
 
 
-def draw_bank(draw, x, y, w, h):
-    """Strip: a central-bank building with columns."""
-    # pediment
-    draw.polygon([(x + 4, y + int(h * 0.42)), (x + w // 2, y + 2),
-                  (x + w - 4, y + int(h * 0.42))], fill=AMBER)
-    # columns
-    for cx in (x + 8, x + w // 2 - 6, x + w - 20):
-        draw.rectangle([cx, y + int(h * 0.48), cx + 12,
-                        y + int(h * 0.86)], fill=CREAM)
-    # base
-    draw.rectangle([x + 4, y + int(h * 0.88), x + w - 4, y + h - 2],
-                   fill=CREAM)
+def glyph_venezuela(d, cx, cy, col):
+    # tricolour flag on a pole
+    d.line([(cx - 46, cy - 36), (cx - 46, cy + 40)], fill=col, width=6)
+    d.rectangle([cx - 44, cy - 36, cx + 46, cy - 14], fill=(224, 178, 30))
+    d.rectangle([cx - 44, cy - 14, cx + 46, cy + 8], fill=(38, 84, 160))
+    d.rectangle([cx - 44, cy + 8, cx + 46, cy + 30], fill=RED)
+    d.ellipse([cx - 6, cy - 8, cx + 6, cy + 4], fill=PAPER)
 
 
-# ------------------------------------------------------------------- layout
-def main():
-    img = Image.new("RGB", (W, H), TEAL_DARK)
+def glyph_sarov(d, cx, cy, col):
+    # shield with a check mark: protected, no danger
+    d.polygon([(cx - 34, cy - 30), (cx + 34, cy - 30), (cx + 34, cy + 4),
+               (cx, cy + 40), (cx - 34, cy + 4)], outline=col, width=6)
+    d.line([(cx - 20, cy - 2), (cx - 6, cy + 12), (cx + 22, cy - 18)],
+           fill=RED, width=7)
+
+
+def glyph_jobs(d, cx, cy, col):
+    # three falling bars and a down arrow
+    d.rectangle([cx - 48, cy - 26, cx - 28, cy + 30], fill=col)
+    d.rectangle([cx - 14, cy - 8, cx + 6, cy + 30], fill=col)
+    d.rectangle([cx + 20, cy + 10, cx + 40, cy + 30], fill=col)
+    d.line([(cx - 52, cy - 34), (cx + 46, cy + 6)], fill=RED, width=7)
+    d.polygon([(cx + 46, cy + 6), (cx + 26, cy - 2), (cx + 40, cy + 20)],
+              fill=RED)
+
+
+GLYPHS = [glyph_papua, glyph_korea, glyph_venezuela, glyph_sarov, glyph_jobs]
+
+TINTS = [
+    (216, 231, 226),  # Papua: green tint
+    (224, 228, 236),  # Korea: slate tint
+    (240, 228, 200),  # Venezuela: ochre tint
+    (238, 220, 212),  # Russia: brick tint
+    (220, 230, 214),  # US: pale green tint
+]
+
+STRIP = [
+    ("PAPUA", "62 killed in Papua unrest",
+     "Reuters: one of the region's deadliest days."),
+    ("SOUTH KOREA", "Yoon's term cut to 23 years",
+     "High court cut his 30-year sentence."),
+    ("VENEZUELA", "Gonz\u00e1lez returns to Venezuela",
+     "Opposition leader home Thursday night."),
+    ("RUSSIA", "Five die in Sarov blast",
+     "No fissile material; radiation normal."),
+    ("UNITED STATES", "US jobs fall; jobless 4.0%",
+     "6,000 jobs lost; 90,000 expected."),
+]
+
+
+def render():
+    img = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(img)
 
-    # masthead 0-118
-    mh = font(BOLD, 62)
-    title = "THE WORLD TODAY"
-    tw = d.textlength(title, font=mh)
-    d.text(((W - tw) / 2, 26), title, font=mh, fill=CREAM)
-    d.rectangle([16, 106, W - 16, 112], fill=AMBER)
+    # ---------------------------------------------------------- masthead
+    d.rectangle([0, 0, W, 150], fill=NAVY)
+    centre(d, W // 2, 24, "THE WORLD TODAY", SERIF_B(76), (250, 247, 240))
+    d.line([(312, 118), (712, 118)], fill=GOLD, width=2)
+    centre(d, W // 2, 126, "F R I D A Y   \u00b7   4   D E C E M B E R   2 0 2 6",
+           SANS(21), GOLD)
 
-    # date line 118-150
-    df = font(BOLD, 29)
-    date = "FRIDAY, 4 DECEMBER 2026"
-    tw = d.textlength(date, font=df)
-    d.text(((W - tw) / 2, 120), date, font=df, fill=AMBER)
+    # ---------------------------------------------------------- lead zone
+    lx, lw = 44, 556
+    y = 182
+    d.text((lx, y), "INDIA  \u2014  LEAD", font=SANS_B(24), fill=RED)
+    y = 224
+    y = text_block(d, lx, y, "India hikes rates half a point",
+                   SERIF_B(56), INK, lw, 66)
+    y += 16
+    y = text_block(d, lx, y,
+                   "Repo rate up 50 points to 6.00% \u2014 double "
+                   "expectations. Vote 5\u20131.",
+                   SANS(28), INK, lw, 40)
+    y += 26
+    d.text((lx, y), "Reserve Bank of India  \u00b7  04:30 UTC",
+           font=SANS(20), fill=MUTED)
 
-    # ---- lead hero 150-520
-    panel(d, [16, 158, 1008, 512])
-    draw_document(d, 44, 182, 250, 300)
-    tx = 330
-    chip(d, tx, 190, "AFRICA", 17)
-    lf = font(BOLD, 40)
-    lines = wrap(d, "Ethiopia Changes Charter; Abiy To Become President",
-                 lf, 1008 - tx - 24)
-    ly = 234
-    for ln in lines:
-        d.text((tx, ly), ln, font=lf, fill=CREAM)
-        ly += 48
-    deckf = font(REG, 24)
-    d.text((tx, ly + 8), "Term begins 9 April 2027.", font=deckf, fill=MUTED)
-    deck2f = font(REG, 22)
-    d.text((tx, ly + 44), "Land ownership eased; working languages rise to five.",
-           font=deck2f, fill=MUTED)
+    # lead chart panel (right): the rate, drawn as rising bars + arrow
+    px0, py0, px1, py1 = 624, 170, 980, 545
+    d.rounded_rectangle([px0, py0, px1, py1], radius=12, fill=NAVY)
+    centre(d, (px0 + px1) // 2, py0 + 26, "R E P O   R A T E", SANS_B(22),
+           GOLD)
+    centre(d, (px0 + px1) // 2, py0 + 62, "6.00%", SERIF_B(88),
+           (250, 247, 240))
+    # rising bars
+    base = py1 - 78
+    heights = [34, 58, 84, 112, 142]
+    bw, gap = 34, 18
+    x = px0 + 52
+    for i, hgt in enumerate(heights):
+        col = RED if i == len(heights) - 1 else (110, 132, 165)
+        d.rectangle([x, base - hgt, x + bw, base], fill=col)
+        x += bw + gap
+    # gold arrow over the bars
+    d.line([(px0 + 52, base - 30), (px1 - 46, base - 148)], fill=GOLD,
+           width=6)
+    d.polygon([(px1 - 46, base - 148), (px1 - 78, base - 142),
+               (px1 - 56, base - 118)], fill=GOLD)
+    centre(d, (px0 + px1) // 2, py1 - 52,
+           "was 5.50%  \u00b7  vote 5\u20131", SANS(20), PANEL_TEXT)
 
-    # ---- grid 2x2 520-884 (cells 492x182)
-    cells = [
-        # (x, y, chip, headline, deck, illustration)
-        (16, 528, "EUROPE", "Russian Strike Hits Kyiv Mall",
-         "Four killed, Kyiv mayor says.", draw_mall),
-        (516, 528, "MIDDLE EAST", "Gaza Force Plans Up To 500 Troops",
-         "Deployment could begin within 60 days.", draw_apc),
-        (16, 710, "ASIA", "Nepal Declares 3,915 Flood Missing Dead",
-         "Official toll now 5,366.", draw_bridge),
-        (516, 710, "CLIMATE", "Record El Niño Forecast To Peak Dec-Jan",
-         "Almost certain through March 2027.", draw_elnino),
-    ]
-    hf = font(BOLD, 29)
-    dkf = font(REG, 21)
-    for (cx, cy, label, head, deck, illu) in cells:
-        panel(d, [cx, cy, cx + 492, cy + 182])
-        illu(d, cx + 14, cy + 16, 168, 150)
-        tx = cx + 196
-        chip(d, tx, cy + 16, label, 15)
-        lines = wrap(d, head, hf, cx + 492 - tx - 14)
-        ly = cy + 48
-        for ln in lines[:2]:
-            d.text((tx, ly), ln, font=hf, fill=CREAM)
-            ly += 35
-        dlines = wrap(d, deck, dkf, cx + 492 - tx - 14)
-        for ln in dlines[:2]:
-            d.text((tx, ly + 4), ln, font=dkf, fill=MUTED)
-            ly += 26
+    # ---------------------------------------------------------- divider
+    d.line([(44, 572), (980, 572)], fill=GOLD, width=3)
 
-    # ---- strip 884-952
-    panel(d, [16, 892, 1008, 952], radius=8)
-    draw_bank(d, 36, 900, 62, 44)
-    sf = font(BOLD, 24)
-    d.text((116, 897), "India Awaits Central Bank Decision", font=sf,
-           fill=CREAM)
-    sdf = font(REG, 18)
-    d.text((116, 924), "Decision due 10:00 IST; pending.", font=sdf,
-           fill=MUTED)
-    chip_outline(d, 852, 912, "PENDING", 16)
+    # ---------------------------------------------------------- strip
+    col_w, gap = 176, 14
+    x0 = 44
+    for i, (kicker, head, copy) in enumerate(STRIP):
+        cx = x0 + i * (col_w + gap)
+        # icon panel
+        d.rounded_rectangle([cx, 592, cx + col_w, 692], radius=8,
+                            fill=TINTS[i])
+        GLYPHS[i](d, cx + col_w // 2, 642, NAVY)
+        # kicker
+        d.text((cx, 706), kicker, font=SANS_B(19), fill=RED)
+        # headline
+        y = 734
+        y = text_block(d, cx, y, head, SERIF_B(26), INK, col_w, 32)
+        y += 8
+        # one-line copy
+        text_block(d, cx, y, copy, SANS(20), MUTED, col_w, 26)
+        # hairline divider between columns
+        if i < len(STRIP) - 1:
+            dx = cx + col_w + gap // 2
+            d.line([(dx, 592), (dx, 940)], fill=LIGHT_LINE, width=1)
 
-    # ---- footer 952-1024
-    ff = font(REG, 17)
-    f1 = ("EARLY EDITION · Compiled 00:27 UTC · Stories reported "
-          "3 Dec UTC / 4 Dec Asia-Pacific")
-    tw = d.textlength(f1, font=ff)
-    d.text(((W - tw) / 2, 962), f1, font=ff, fill=MUTED)
-    f2 = "Sources: Reuters, BBC, AP, WMO · India rate decision pending"
-    tw = d.textlength(f2, font=ff)
-    d.text(((W - tw) / 2, 986), f2, font=ff, fill=MUTED)
+    # ---------------------------------------------------------- footer
+    d.rectangle([0, 956, W, H], fill=NAVY)
+    centre(d, W // 2, 980,
+           "Reports first published 4 Dec 2026 UTC  \u00b7  Checked 13:35 UTC",
+           SANS(21), FOOTER_TEXT)
 
-    img.save(OUT, optimize=True)
-    print("wrote", OUT, os.path.getsize(OUT), "bytes")
+    return img
+
+
+def main():
+    img = render()
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "entry.png")
+    img.save(out, "PNG", optimize=True)
+    print("wrote", out, img.size)
 
 
 if __name__ == "__main__":
